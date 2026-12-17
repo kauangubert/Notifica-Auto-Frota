@@ -6,11 +6,13 @@ import {
   Power,
   Upload,
   Download,
+  Trash2,
   X,
 } from "lucide-react";
 import type { Motorista, Veiculo, VeiculoInput } from "../types";
 import {
   createVeiculo,
+  deleteVeiculo,
   importarVeiculosCsv,
   toggleVeiculoAtivo,
   updateVeiculo,
@@ -19,6 +21,7 @@ import {
   downloadTextFile,
   gerarCsvString,
   normalizarPlaca,
+  readSpreadsheetRecords,
 } from "../utils/formatters";
 
 interface VeiculosTabProps {
@@ -67,6 +70,9 @@ export const VeiculosTab: React.FC<VeiculosTabProps> = ({
   const [form, setForm] = useState<VeiculoInput>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [importingCsv, setImportingCsv] = useState(false);
   const csvInputRef = useRef<HTMLInputElement>(null);
 
   const motoristasOrdenados = useMemo(
@@ -203,21 +209,44 @@ export const VeiculosTab: React.FC<VeiculosTabProps> = ({
     }
   };
 
+  const handleDelete = async (v: Veiculo) => {
+    setDeletingId(v.id);
+    try {
+      await deleteVeiculo(uid, v.id);
+      setConfirmDeleteId(null);
+      onNotify(`Veículo ${v.placa} excluído com sucesso.`);
+    } catch (err: unknown) {
+      onNotify(
+        err instanceof Error ? err.message : "Erro ao excluir veículo.",
+        "error"
+      );
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const handleCsvUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    setImportingCsv(true);
     try {
-      const text = await file.text();
-      const res = await importarVeiculosCsv(uid, text, veiculos, motoristas);
+      const records = await readSpreadsheetRecords(file);
+      const res = await importarVeiculosCsv(uid, records, veiculos, motoristas);
+      const extra =
+        res.ignorados > 0
+          ? ` (${res.ignorados} ignoradas por placa inválida/duplicada)`
+          : "";
       onNotify(
-        `CSV importado: ${res.criados} novos, ${res.atualizados} atualizados.`
+        `Planilha importada: ${res.criados} novos, ${res.atualizados} atualizados${extra}.`
       );
     } catch (err: unknown) {
       onNotify(
-        err instanceof Error ? err.message : "Falha ao importar CSV.",
+        err instanceof Error ? err.message : "Falha ao importar planilha.",
         "error"
       );
+    } finally {
+      setImportingCsv(false);
     }
   };
 
@@ -305,17 +334,18 @@ export const VeiculosTab: React.FC<VeiculosTabProps> = ({
           <input
             ref={csvInputRef}
             type="file"
-            accept=".csv,text/csv"
+            accept=".csv,.xls,.xlsx,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/plain"
             onChange={handleCsvUpload}
             className="hidden"
           />
           <button
             type="button"
+            disabled={importingCsv}
             onClick={() => csvInputRef.current?.click()}
-            className="px-3 py-2 text-xs font-medium text-[#0F172A] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="px-3 py-2 text-xs font-medium text-[#0F172A] bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             <Upload className="w-3.5 h-3.5" />
-            Importar CSV
+            {importingCsv ? "Importando..." : "Importar CSV / Excel"}
           </button>
           {veiculos.length > 0 && (
             <button
@@ -452,29 +482,59 @@ export const VeiculosTab: React.FC<VeiculosTabProps> = ({
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(v)}
-                          className="px-2.5 py-1.5 text-xs font-medium text-[#0F172A] bg-slate-100 hover:bg-slate-200 rounded-md transition-colors inline-flex items-center gap-1"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                          Editar
-                        </button>
-                        <button
-                          type="button"
-                          disabled={togglingId === v.id}
-                          onClick={() => handleToggleAtivo(v)}
-                          className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors inline-flex items-center gap-1 ${
-                            v.ativo
-                              ? "text-[#D97706] bg-amber-50 hover:bg-amber-100"
-                              : "text-[#16A34A] bg-emerald-50 hover:bg-emerald-100"
-                          }`}
-                        >
-                          <Power className="w-3.5 h-3.5" />
-                          {v.ativo ? "Desativar" : "Ativar"}
-                        </button>
-                      </div>
+                      {confirmDeleteId === v.id ? (
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={deletingId === v.id}
+                            onClick={() => handleDelete(v)}
+                            className="px-2.5 py-1 text-xs font-semibold text-white bg-[#DC2626] hover:bg-red-700 disabled:opacity-50 rounded-md"
+                          >
+                            {deletingId === v.id ? "Excluindo..." : "Confirmar"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingId === v.id}
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1 text-xs text-[#64748B] hover:text-[#0F172A]"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEdit(v)}
+                            className="px-2.5 py-1.5 text-xs font-medium text-[#0F172A] bg-slate-100 hover:bg-slate-200 rounded-md transition-colors inline-flex items-center gap-1"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={togglingId === v.id}
+                            onClick={() => handleToggleAtivo(v)}
+                            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors inline-flex items-center gap-1 ${
+                              v.ativo
+                                ? "text-[#D97706] bg-amber-50 hover:bg-amber-100"
+                                : "text-[#16A34A] bg-emerald-50 hover:bg-emerald-100"
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                            {v.ativo ? "Desativar" : "Ativar"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(v.id)}
+                            title="Excluir veículo"
+                            className="px-2 py-1.5 text-xs font-medium text-[#DC2626] bg-red-50 hover:bg-red-100 rounded-md transition-colors inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Excluir
+                          </button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 ))}

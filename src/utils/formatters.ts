@@ -1,3 +1,5 @@
+import * as XLSX from "xlsx";
+
 const MESES = [
   "janeiro",
   "fevereiro",
@@ -207,9 +209,142 @@ export function titleCase(texto: string): string {
     .join(" ");
 }
 
+function decodeTextBuffer(buffer: ArrayBuffer): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch {
+    return new TextDecoder("windows-1252").decode(buffer);
+  }
+}
+
+export async function readCsvFileText(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  return decodeTextBuffer(buffer);
+}
+
+function isBinarySpreadsheetBuffer(buffer: ArrayBuffer, fileName: string): boolean {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length >= 4) {
+    // OLE2 Compound Document (.xls BIFF8)
+    if (
+      bytes[0] === 0xd0 &&
+      bytes[1] === 0xcf &&
+      bytes[2] === 0x11 &&
+      bytes[3] === 0xe0
+    ) {
+      return true;
+    }
+    // ZIP / OpenXML (.xlsx, .xlsm, .ods)
+    if (
+      bytes[0] === 0x50 &&
+      bytes[1] === 0x4b &&
+      bytes[2] === 0x03 &&
+      bytes[3] === 0x04
+    ) {
+      return true;
+    }
+  }
+  const lower = fileName.toLowerCase();
+  return (
+    lower.endsWith(".xls") ||
+    lower.endsWith(".xlsx") ||
+    lower.endsWith(".xlsm") ||
+    lower.endsWith(".ods")
+  );
+}
+
+function normalizeCsvHeader(header: string): string {
+  return String(header || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function matrixToRecords(matrix: unknown[][]): Record<string, string>[] {
+  const nonEmptyRows = matrix
+    .map((row) => row.map((cell) => String(cell ?? "").trim()))
+    .filter((row) => row.some((cell) => cell !== ""));
+
+  if (nonEmptyRows.length < 2) return [];
+
+  // Encontra a primeira linha com pelo menos 2 colunas preenchidas (ignora eventual linha de título)
+  let headerIdx = 0;
+  for (let i = 0; i < Math.min(5, nonEmptyRows.length - 1); i++) {
+    const filled = nonEmptyRows[i].filter((c) => c !== "").length;
+    if (filled >= 2) {
+      headerIdx = i;
+      break;
+    }
+  }
+
+  const headers = nonEmptyRows[headerIdx].map((h) => normalizeCsvHeader(h));
+  const records: Record<string, string>[] = [];
+
+  for (let r = headerIdx + 1; r < nonEmptyRows.length; r++) {
+    const row = nonEmptyRows[r];
+    if (row.every((c) => c === "")) continue;
+    const obj: Record<string, string> = {};
+    headers.forEach((h, idx) => {
+      if (h) obj[h] = row[idx] ?? "";
+    });
+    records.push(obj);
+  }
+  return records;
+}
+
+export async function readSpreadsheetRecords(
+  file: File
+): Promise<Record<string, string>[]> {
+  const buffer = await file.arrayBuffer();
+  if (isBinarySpreadsheetBuffer(buffer, file.name)) {
+    const wb = XLSX.read(buffer, { type: "array" });
+    const firstSheetName = wb.SheetNames[0];
+    if (!firstSheetName) return [];
+    const ws = wb.Sheets[firstSheetName];
+    const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
+      header: 1,
+      defval: "",
+      raw: false,
+    });
+    return matrixToRecords(matrix);
+  }
+  const text = decodeTextBuffer(buffer);
+  return parseCsvRecords(text);
+}
+
+function detectCsvDelimiter(firstLine: string): string {
+  let commas = 0;
+  let semicolons = 0;
+  let tabs = 0;
+  let inQuotes = false;
+
+  for (let i = 0; i < firstLine.length; i++) {
+    const ch = firstLine[i];
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+    } else if (!inQuotes) {
+      if (ch === ",") commas++;
+      else if (ch === ";") semicolons++;
+      else if (ch === "\t") tabs++;
+    }
+  }
+
+  if (semicolons > commas && semicolons >= tabs) return ";";
+  if (tabs > commas && tabs > semicolons) return "\t";
+  return ",";
+}
+
 export function parseCsvRecords(csvText: string): Record<string, string>[] {
   const cleanText = csvText.replace(/^\uFEFF/, "").trim();
   if (!cleanText) return [];
+
+  const firstNewline = cleanText.search(/\r?\n|\r/);
+  const firstLine =
+    firstNewline === -1 ? cleanText : cleanText.slice(0, firstNewline);
+  const delimiter = detectCsvDelimiter(firstLine);
 
   const rows: string[][] = [];
   let currentRow: string[] = [];
@@ -231,7 +366,7 @@ export function parseCsvRecords(csvText: string): Record<string, string>[] {
       }
     } else if (char === '"') {
       inQuotes = true;
-    } else if (char === ",") {
+    } else if (char === delimiter) {
       currentRow.push(currentField.trim());
       currentField = "";
     } else if (char === "\r" && next === "\n") {
@@ -255,16 +390,17 @@ export function parseCsvRecords(csvText: string): Record<string, string>[] {
     rows.push(currentRow);
   }
 
-  if (rows.length < 2) return [];
-  const headers = rows[0].map((h) => h.trim().toLowerCase());
+  const nonEmptyRows = rows.filter((row) => row.some((cell) => cell !== ""));
+  if (nonEmptyRows.length < 2) return [];
+
+  const headers = nonEmptyRows[0].map((h) => normalizeCsvHeader(h));
   const records: Record<string, string>[] = [];
 
-  for (let r = 1; r < rows.length; r++) {
-    const row = rows[r];
-    if (row.every((cell) => cell === "")) continue;
+  for (let r = 1; r < nonEmptyRows.length; r++) {
+    const row = nonEmptyRows[r];
     const obj: Record<string, string> = {};
     headers.forEach((h, idx) => {
-      obj[h] = row[idx] ?? "";
+      if (h) obj[h] = row[idx] ?? "";
     });
     records.push(obj);
   }

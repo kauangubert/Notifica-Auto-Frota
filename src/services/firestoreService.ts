@@ -290,6 +290,15 @@ export async function toggleMotoristaAtivo(
   }
 }
 
+export async function deleteMotorista(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/motoristas/${id}`;
+  try {
+    await deleteDoc(doc(db, `users/${uid}/motoristas`, id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function createVeiculo(
   uid: string,
   input: VeiculoInput
@@ -360,6 +369,15 @@ export async function toggleVeiculoAtivo(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteVeiculo(uid: string, id: string): Promise<void> {
+  const path = `users/${uid}/veiculos/${id}`;
+  try {
+    await deleteDoc(doc(db, `users/${uid}/veiculos`, id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -453,91 +471,241 @@ export async function deleteNotificacao(uid: string, id: string): Promise<void> 
   }
 }
 
+function pickCsvField(
+  row: Record<string, string>,
+  aliases: string[]
+): string {
+  for (const key of aliases) {
+    const val = row[key];
+    if (val !== undefined && String(val).trim() !== "") {
+      return String(val).trim();
+    }
+  }
+  return "";
+}
+
+function parseAtivoCsv(rawVal: string): boolean {
+  const s = String(rawVal || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+  if (!s) return true;
+  return !["false", "0", "nao", "n", "inativo", "inativa", "desativado"].includes(s);
+}
+
+function inferCategoriaFromTipo(tipo: string): string {
+  const t = tipo.toUpperCase();
+  if (!t) return "";
+  if (
+    t.includes("CARRETA") ||
+    t.includes("SEMI") ||
+    t.includes("REBOQUE") ||
+    t.includes("BITREM") ||
+    t.includes("RODOTREM")
+  ) {
+    return "Carreta";
+  }
+  if (
+    t.includes("CAVALO") ||
+    t.includes("TRUCK") ||
+    t.includes("BITRUCK") ||
+    t.includes("TOCO") ||
+    t.includes("CAMINH") ||
+    t.includes("3/4")
+  ) {
+    return "Caminhão / Cavalo";
+  }
+  return "Outros";
+}
+
+function formatCpfPadrao(raw: string): string {
+  const digits = normalizarCpfDigits(raw);
+  if (digits.length === 11) {
+    return digits.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, "$1.$2.$3-$4");
+  }
+  return raw;
+}
+
 export async function importarMotoristasCsv(
   uid: string,
-  csvText: string,
+  csvTextOrRecords: string | Record<string, string>[],
   existingMotoristas: Motorista[]
-): Promise<{ criados: number; atualizados: number }> {
-  const registros = parseCsvRecords(csvText);
-  const porCpf = new Map<string, Motorista>();
-  const porNome = new Map<string, Motorista>();
+): Promise<{ criados: number; atualizados: number; ignorados: number }> {
+  const registros = Array.isArray(csvTextOrRecords)
+    ? csvTextOrRecords
+    : parseCsvRecords(csvTextOrRecords);
+  if (registros.length === 0) {
+    throw new Error(
+      "A planilha está vazia ou não possui cabeçalho e linhas de dados."
+    );
+  }
+
+  const porCpf = new Map<string, string>();
+  const porNome = new Map<string, string>();
   existingMotoristas.forEach((m) => {
     const cpfDig = normalizarCpfDigits(m.cpf);
-    if (cpfDig) porCpf.set(cpfDig, m);
-    porNome.set(m.nome.toUpperCase(), m);
+    if (cpfDig) porCpf.set(cpfDig, m.id);
+    porNome.set(m.nome.toUpperCase(), m.id);
   });
+
+  const validRows: {
+    id: string;
+    isUpdate: boolean;
+    nome: string;
+    cpf: string;
+    admissao: string;
+    cargo: string;
+    ctps: string;
+    ativo: boolean;
+  }[] = [];
 
   let criados = 0;
   let atualizados = 0;
+  let ignorados = 0;
+  const seenIds = new Set<string>();
+
+  for (const r of registros) {
+    const nome = clampStr(
+      pickCsvField(r, [
+        "nome",
+        "nm_pessoa",
+        "nm_motorista",
+        "nome_completo",
+        "motorista",
+        "funcionario",
+        "colaborador",
+      ]),
+      160
+    ).toUpperCase();
+    const cpfRaw = clampStr(
+      pickCsvField(r, [
+        "cpf",
+        "nr_cpf",
+        "nr_cpf_motorista",
+        "cpf_motorista",
+        "documento",
+      ]),
+      20
+    );
+    if (nome.length < 2 || !cpfRaw) {
+      ignorados++;
+      continue;
+    }
+
+    const cpfDigits = normalizarCpfDigits(cpfRaw);
+    const cpf = formatCpfPadrao(cpfRaw);
+
+    const existingId =
+      (cpfDigits ? porCpf.get(cpfDigits) : undefined) || porNome.get(nome);
+    if (existingId && seenIds.has(existingId)) {
+      ignorados++;
+      continue;
+    }
+
+    const admissao = clampStr(
+      pickCsvField(r, ["admissao", "dt_admissao", "data_admissao"]),
+      20
+    );
+    const cargo = clampStr(
+      pickCsvField(r, ["cargo", "nm_cargo", "ds_cargo", "funcao"]),
+      100
+    ).toUpperCase();
+    const ctps = clampStr(
+      pickCsvField(r, ["ctps", "nr_ctps", "ds_ctps", "carteira_trabalho"]),
+      60
+    );
+    const ativo = parseAtivoCsv(
+      pickCsvField(r, ["ativo", "id_ativo", "fl_ativo", "status", "situacao"])
+    );
+
+    const id = existingId || generateDocId("mot");
+    seenIds.add(id);
+    if (cpfDigits) porCpf.set(cpfDigits, id);
+    porNome.set(nome, id);
+
+    if (existingId) atualizados++;
+    else criados++;
+
+    validRows.push({
+      id,
+      isUpdate: Boolean(existingId),
+      nome,
+      cpf,
+      admissao,
+      cargo,
+      ctps,
+      ativo,
+    });
+  }
+
+  if (validRows.length === 0) {
+    throw new Error(
+      "Nenhum motorista válido encontrado. Verifique se a planilha possui nome (nome / nm_pessoa) e CPF (cpf / nr_cpf)."
+    );
+  }
+
   const colPath = `users/${uid}/motoristas`;
-
   const chunkSize = 400;
-  for (let i = 0; i < registros.length; i += chunkSize) {
-    const slice = registros.slice(i, i + chunkSize);
+  for (let i = 0; i < validRows.length; i += chunkSize) {
+    const slice = validRows.slice(i, i + chunkSize);
     const batch = writeBatch(db);
-    let ops = 0;
 
-    for (const r of slice) {
-      const nome = clampStr(r.nome, 160).toUpperCase();
-      const cpf = clampStr(r.cpf, 20);
-      if (!nome || !cpf) continue;
-
-      const ativoRaw = String(r.ativo ?? "true").toLowerCase();
-      const ativo = !["false", "0", "nao", "não", "inativo"].includes(ativoRaw);
-      const existente =
-        porCpf.get(normalizarCpfDigits(cpf)) || porNome.get(nome);
-
-      if (existente) {
-        batch.update(doc(db, colPath, existente.id), {
-          nome,
-          cpf,
-          admissao: clampStr(r.admissao, 20),
-          cargo: clampStr(r.cargo, 100).toUpperCase(),
-          ctps: clampStr(r.ctps, 60),
-          ativo,
+    for (const row of slice) {
+      if (row.isUpdate) {
+        batch.update(doc(db, colPath, row.id), {
+          nome: row.nome,
+          cpf: row.cpf,
+          admissao: row.admissao,
+          cargo: row.cargo,
+          ctps: row.ctps,
+          ativo: row.ativo,
           updatedAt: serverTimestamp(),
         });
-        atualizados++;
-        ops++;
       } else {
-        const id = generateDocId("mot");
-        batch.set(doc(db, colPath, id), {
+        batch.set(doc(db, colPath, row.id), {
           ownerId: uid,
-          nome,
-          cpf,
-          admissao: clampStr(r.admissao, 20),
-          cargo: clampStr(r.cargo, 100).toUpperCase(),
-          ctps: clampStr(r.ctps, 60),
-          ativo,
+          nome: row.nome,
+          cpf: row.cpf,
+          admissao: row.admissao,
+          cargo: row.cargo,
+          ctps: row.ctps,
+          ativo: row.ativo,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        criados++;
-        ops++;
       }
     }
 
-    if (ops > 0) {
-      try {
-        await batch.commit();
-      } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, colPath);
-      }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, colPath);
     }
   }
 
-  return { criados, atualizados };
+  return { criados, atualizados, ignorados };
 }
 
 export async function importarVeiculosCsv(
   uid: string,
-  csvText: string,
+  csvTextOrRecords: string | Record<string, string>[],
   existingVeiculos: Veiculo[],
   motoristasAtuais?: Motorista[]
-): Promise<{ criados: number; atualizados: number }> {
-  const registros = parseCsvRecords(csvText);
-  const porPlaca = new Map<string, Veiculo>();
-  existingVeiculos.forEach((v) => porPlaca.set(normalizarPlaca(v.placa), v));
+): Promise<{ criados: number; atualizados: number; ignorados: number }> {
+  const registros = Array.isArray(csvTextOrRecords)
+    ? csvTextOrRecords
+    : parseCsvRecords(csvTextOrRecords);
+  if (registros.length === 0) {
+    throw new Error(
+      "A planilha está vazia ou não possui cabeçalho e linhas de dados."
+    );
+  }
+
+  const porPlaca = new Map<string, string>();
+  existingVeiculos.forEach((v) =>
+    porPlaca.set(normalizarPlaca(v.placa), v.id)
+  );
 
   let listaMotoristas = motoristasAtuais;
   if (!listaMotoristas) {
@@ -563,75 +731,155 @@ export async function importarVeiculosCsv(
     motPorNome.set(m.nome.toUpperCase(), m);
   });
 
+  const validRows: {
+    id: string;
+    isUpdate: boolean;
+    payloadBase: Omit<VeiculoInput, "placa"> & { placa: string };
+  }[] = [];
+
   let criados = 0;
   let atualizados = 0;
-  const colPath = `users/${uid}/veiculos`;
+  let ignorados = 0;
+  const seenPlacas = new Set<string>();
 
-  const chunkSize = 400;
-  for (let i = 0; i < registros.length; i += chunkSize) {
-    const slice = registros.slice(i, i + chunkSize);
-    const batch = writeBatch(db);
-    let ops = 0;
+  for (const r of registros) {
+    const placa = normalizarPlaca(
+      pickCsvField(r, [
+        "placa",
+        "ds_placa",
+        "nr_placa",
+        "placa_veiculo",
+        "veiculo_placa",
+        "veiculo",
+      ])
+    );
+    if (!placa || !/^[A-Z0-9]{4,12}$/.test(placa) || seenPlacas.has(placa)) {
+      ignorados++;
+      continue;
+    }
+    seenPlacas.add(placa);
 
-    for (const r of slice) {
-      const placa = normalizarPlaca(r.placa);
-      if (!placa || placa.length < 4) continue;
+    const motNomeRaw = clampStr(
+      pickCsvField(r, [
+        "motorista_atual",
+        "nm_motorista",
+        "motorista",
+        "nome_motorista",
+        "condutor",
+      ]),
+      160
+    ).toUpperCase();
+    const motCpfInput = clampStr(
+      pickCsvField(r, [
+        "cpf_motorista_atual",
+        "nr_cpf_motorista",
+        "cpf_motorista",
+        "cpf_condutor",
+        "cpf",
+        "nr_cpf",
+      ]),
+      20
+    );
+    const motCpfRaw = formatCpfPadrao(motCpfInput);
+    const motMatch =
+      (motCpfRaw ? motPorCpf.get(normalizarCpfDigits(motCpfRaw)) : undefined) ||
+      (motNomeRaw ? motPorNome.get(motNomeRaw) : undefined);
 
-      const motNomeRaw = clampStr(r.motorista_atual, 160).toUpperCase();
-      const motCpfRaw = clampStr(r.cpf_motorista_atual, 20);
-      const motMatch =
-        (motCpfRaw ? motPorCpf.get(normalizarCpfDigits(motCpfRaw)) : undefined) ||
-        (motNomeRaw ? motPorNome.get(motNomeRaw) : undefined);
+    const ativo = parseAtivoCsv(
+      pickCsvField(r, ["ativo", "id_ativo", "fl_ativo", "status", "situacao"])
+    );
+    const existingId = porPlaca.get(placa);
+    const id = existingId || generateDocId("vei");
 
-      const ativoRaw = String(r.ativo ?? "true").toLowerCase();
-      const ativo = !["false", "0", "nao", "não", "inativo"].includes(ativoRaw);
-      const existente = porPlaca.get(placa);
+    if (existingId) atualizados++;
+    else criados++;
 
-      const payloadBase = {
+    const tipo = clampStr(
+      pickCsvField(r, ["tipo", "id_tipo", "ds_tipo", "tipo_veiculo"]),
+      80
+    ).toUpperCase();
+    const categoriaCsv = clampStr(
+      pickCsvField(r, ["categoria", "nm_categoria", "ds_categoria"]),
+      60
+    );
+
+    validRows.push({
+      id,
+      isUpdate: Boolean(existingId),
+      payloadBase: {
         placa,
-        marca: clampStr(r.marca, 80).toUpperCase(),
-        modelo: clampStr(r.modelo, 120).toUpperCase(),
-        ano: clampStr(r.ano, 10),
-        tipo: clampStr(r.tipo, 80).toUpperCase(),
-        categoria: clampStr(r.categoria, 60),
-        renavam: clampStr(r.renavam, 30),
+        marca: clampStr(
+          pickCsvField(r, ["marca", "nm_marca", "ds_marca", "fabricante"]),
+          80
+        ).toUpperCase(),
+        modelo: clampStr(
+          pickCsvField(r, ["modelo", "ds_modelo", "nm_modelo", "marca_modelo"]),
+          120
+        ).toUpperCase(),
+        ano: clampStr(
+          pickCsvField(r, [
+            "ano",
+            "dt_ano_fabricacao",
+            "ano_fabricacao",
+            "ano_modelo",
+            "nr_ano",
+          ]),
+          10
+        ),
+        tipo,
+        categoria: categoriaCsv || inferCategoriaFromTipo(tipo),
+        renavam: clampStr(
+          pickCsvField(r, ["renavam", "nr_renavam", "cod_renavam"]),
+          30
+        ),
         motoristaAtualId: motMatch?.id ?? "",
         motoristaAtualNome: motMatch?.nome ?? motNomeRaw,
         cpfMotoristaAtual: motMatch?.cpf ?? motCpfRaw,
-        cnpj: clampStr(r.cnpj, 25),
+        cnpj: clampStr(
+          pickCsvField(r, ["cnpj", "nr_cnpj", "cnpj_proprietario"]),
+          25
+        ),
         ativo,
-      };
+      },
+    });
+  }
 
-      if (existente) {
-        batch.update(doc(db, colPath, existente.id), {
-          ...payloadBase,
+  if (validRows.length === 0) {
+    throw new Error(
+      "Nenhum veículo válido encontrado. Verifique se a planilha possui a coluna de placa (placa / ds_placa)."
+    );
+  }
+
+  const colPath = `users/${uid}/veiculos`;
+  const chunkSize = 400;
+  for (let i = 0; i < validRows.length; i += chunkSize) {
+    const slice = validRows.slice(i, i + chunkSize);
+    const batch = writeBatch(db);
+
+    for (const row of slice) {
+      if (row.isUpdate) {
+        batch.update(doc(db, colPath, row.id), {
+          ...row.payloadBase,
           updatedAt: serverTimestamp(),
         });
-        atualizados++;
-        ops++;
       } else {
-        const id = generateDocId("vei");
-        batch.set(doc(db, colPath, id), {
+        batch.set(doc(db, colPath, row.id), {
           ownerId: uid,
-          ...payloadBase,
+          ...row.payloadBase,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        criados++;
-        ops++;
       }
     }
 
-    if (ops > 0) {
-      try {
-        await batch.commit();
-      } catch (error) {
-        handleFirestoreError(error, OperationType.WRITE, colPath);
-      }
+    try {
+      await batch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, colPath);
     }
   }
 
-  return { criados, atualizados };
+  return { criados, atualizados, ignorados };
 }
 
 export async function importarPlanilhasIniciais(
