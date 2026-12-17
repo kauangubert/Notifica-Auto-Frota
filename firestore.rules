@@ -1,0 +1,235 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidMotorista(data) {
+      return data.keys().hasAll([
+          'ownerId', 'nome', 'cpf', 'admissao', 'cargo', 'ctps', 'ativo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'nome', 'cpf', 'admissao', 'cargo', 'ctps', 'ativo', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.nome is string && data.nome.size() >= 2 && data.nome.size() <= 160
+        && data.cpf is string && data.cpf.size() >= 1 && data.cpf.size() <= 20
+        && data.admissao is string && data.admissao.size() <= 20
+        && data.cargo is string && data.cargo.size() <= 100
+        && data.ctps is string && data.ctps.size() <= 60
+        && data.ativo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVeiculo(data) {
+      return data.keys().hasAll([
+          'ownerId', 'placa', 'marca', 'modelo', 'ano', 'tipo', 'categoria',
+          'renavam', 'motoristaAtualId', 'motoristaAtualNome', 'cpfMotoristaAtual',
+          'cnpj', 'ativo', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'placa', 'marca', 'modelo', 'ano', 'tipo', 'categoria',
+          'renavam', 'motoristaAtualId', 'motoristaAtualNome', 'cpfMotoristaAtual',
+          'cnpj', 'ativo', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.placa is string && data.placa.size() >= 4 && data.placa.size() <= 12 && data.placa.matches('^[A-Z0-9]{4,12}$')
+        && data.marca is string && data.marca.size() <= 80
+        && data.modelo is string && data.modelo.size() <= 120
+        && data.ano is string && data.ano.size() <= 10
+        && data.tipo is string && data.tipo.size() <= 80
+        && data.categoria is string && data.categoria.size() <= 60
+        && data.renavam is string && data.renavam.size() <= 30
+        && data.motoristaAtualId is string && data.motoristaAtualId.size() <= 128
+        && data.motoristaAtualNome is string && data.motoristaAtualNome.size() <= 160
+        && data.cpfMotoristaAtual is string && data.cpfMotoristaAtual.size() <= 20
+        && data.cnpj is string && data.cnpj.size() <= 25
+        && data.ativo is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificacao(data) {
+      return data.keys().hasAll([
+          'ownerId', 'funcionario', 'cpf', 'admissao', 'cargo', 'ctps',
+          'multaTransito', 'autoInfracao', 'codInfracao', 'tipoInfracao', 'dataInfracao',
+          'valorMulta', 'percentualDesconto', 'valorDesconto', 'placa', 'marca', 'modelo',
+          'ano', 'localInfracao', 'mesReferencia', 'cidadeDataCurta', 'cidadeDataExtenso',
+          'assinanteNome', 'assinanteCargo', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'funcionario', 'cpf', 'admissao', 'cargo', 'ctps',
+          'multaTransito', 'autoInfracao', 'codInfracao', 'tipoInfracao', 'dataInfracao',
+          'valorMulta', 'percentualDesconto', 'valorDesconto', 'placa', 'marca', 'modelo',
+          'ano', 'localInfracao', 'mesReferencia', 'cidadeDataCurta', 'cidadeDataExtenso',
+          'assinanteNome', 'assinanteCargo', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.funcionario is string && data.funcionario.size() >= 2 && data.funcionario.size() <= 160
+        && data.cpf is string && data.cpf.size() >= 1 && data.cpf.size() <= 20
+        && data.admissao is string && data.admissao.size() <= 20
+        && data.cargo is string && data.cargo.size() <= 100
+        && data.ctps is string && data.ctps.size() <= 60
+        && data.multaTransito is string && data.multaTransito.size() <= 20
+        && data.autoInfracao is string && data.autoInfracao.size() >= 1 && data.autoInfracao.size() <= 60
+        && data.codInfracao is string && data.codInfracao.size() <= 30
+        && data.tipoInfracao is string && data.tipoInfracao.size() <= 400
+        && data.dataInfracao is string && data.dataInfracao.size() <= 40
+        && data.valorMulta is number && data.valorMulta >= 0
+        && data.percentualDesconto is number && data.percentualDesconto >= 0 && data.percentualDesconto <= 100
+        && data.valorDesconto is number && data.valorDesconto >= 0
+        && data.placa is string && data.placa.size() <= 12
+        && data.marca is string && data.marca.size() <= 80
+        && data.modelo is string && data.modelo.size() <= 120
+        && data.ano is string && data.ano.size() <= 10
+        && data.localInfracao is string && data.localInfracao.size() <= 250
+        && data.mesReferencia is string && data.mesReferencia.size() <= 40
+        && data.cidadeDataCurta is string && data.cidadeDataCurta.size() <= 80
+        && data.cidadeDataExtenso is string && data.cidadeDataExtenso.size() <= 120
+        && data.assinanteNome is string && data.assinanteNome.size() <= 120
+        && data.assinanteCargo is string && data.assinanteCargo.size() <= 80
+        && data.status is string && data.status in ['emitida', 'arquivada']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConfiguracao(data) {
+      return data.keys().hasAll([
+          'ownerId', 'cidadeUf', 'assinanteNome', 'assinanteCargo',
+          'percentualDescontoPadrao', 'multaTransitoPadrao', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'cidadeUf', 'assinanteNome', 'assinanteCargo',
+          'percentualDescontoPadrao', 'multaTransitoPadrao', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.cidadeUf is string && data.cidadeUf.size() >= 2 && data.cidadeUf.size() <= 80
+        && data.assinanteNome is string && data.assinanteNome.size() >= 2 && data.assinanteNome.size() <= 120
+        && data.assinanteCargo is string && data.assinanteCargo.size() >= 2 && data.assinanteCargo.size() <= 80
+        && data.percentualDescontoPadrao is number && data.percentualDescontoPadrao >= 0 && data.percentualDescontoPadrao <= 100
+        && data.multaTransitoPadrao is string && data.multaTransitoPadrao.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId}/motoristas/{motoristaId} {
+      allow get: if isOwner(userId) && isValidId(motoristaId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(motoristaId)
+        && isValidMotorista(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(motoristaId)
+        && isValidMotorista(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'cpf', 'admissao', 'cargo', 'ctps', 'ativo', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['ativo', 'updatedAt'])
+        );
+      allow delete: if isOwner(userId) && isValidId(motoristaId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/veiculos/{veiculoId} {
+      allow get: if isOwner(userId) && isValidId(veiculoId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(veiculoId)
+        && isValidVeiculo(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(veiculoId)
+        && isValidVeiculo(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'placa', 'marca', 'modelo', 'ano', 'tipo', 'categoria',
+            'renavam', 'motoristaAtualId', 'motoristaAtualNome', 'cpfMotoristaAtual',
+            'cnpj', 'ativo', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['ativo', 'updatedAt'])
+        );
+      allow delete: if isOwner(userId) && isValidId(veiculoId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/notificacoes/{notificacaoId} {
+      allow get: if isOwner(userId) && isValidId(notificacaoId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(notificacaoId)
+        && isValidNotificacao(incoming())
+        && incoming().status == 'emitida'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(notificacaoId)
+        && isValidNotificacao(incoming())
+        && existing().status != 'arquivada'
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'funcionario', 'cpf', 'admissao', 'cargo', 'ctps',
+            'multaTransito', 'autoInfracao', 'codInfracao', 'tipoInfracao', 'dataInfracao',
+            'valorMulta', 'percentualDesconto', 'valorDesconto', 'placa', 'marca', 'modelo',
+            'ano', 'localInfracao', 'mesReferencia', 'cidadeDataCurta', 'cidadeDataExtenso',
+            'assinanteNome', 'assinanteCargo', 'updatedAt'
+          ])
+        );
+      allow delete: if isOwner(userId) && isValidId(notificacaoId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/configuracoes/{configId} {
+      allow get: if isOwner(userId) && isValidId(configId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(configId)
+        && isValidConfiguracao(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(configId)
+        && isValidConfiguracao(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'cidadeUf', 'assinanteNome', 'assinanteCargo',
+          'percentualDescontoPadrao', 'multaTransitoPadrao', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+  }
+}

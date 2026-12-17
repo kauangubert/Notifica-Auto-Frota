@@ -1,0 +1,386 @@
+{
+  "entities": {
+    "Motorista": {
+      "title": "Motorista",
+      "description": "Cadastro de funcionário/motorista vinculado à frota do usuário.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário proprietário do registro.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nome": {
+          "type": "string",
+          "description": "Nome completo do motorista.",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "cpf": {
+          "type": "string",
+          "description": "CPF do motorista.",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "admissao": {
+          "type": "string",
+          "description": "Data de admissão (DD/MM/AAAA).",
+          "maxLength": 20
+        },
+        "cargo": {
+          "type": "string",
+          "description": "Cargo do funcionário.",
+          "maxLength": 100
+        },
+        "ctps": {
+          "type": "string",
+          "description": "Número e série da CTPS.",
+          "maxLength": 60
+        },
+        "ativo": {
+          "type": "boolean",
+          "description": "Indica se o cadastro está ativo para novas notificações."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criação no servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da última atualização no servidor."
+        }
+      },
+      "required": [
+        "ownerId",
+        "nome",
+        "cpf",
+        "admissao",
+        "cargo",
+        "ctps",
+        "ativo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Veiculo": {
+      "title": "Veiculo",
+      "description": "Cadastro de veículo ou carreta da frota.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário proprietário do registro.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "placa": {
+          "type": "string",
+          "description": "Placa normalizada sem hífen em maiúsculas.",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]{4,12}$"
+        },
+        "marca": {
+          "type": "string",
+          "description": "Marca do veículo ou implemento.",
+          "maxLength": 80
+        },
+        "modelo": {
+          "type": "string",
+          "description": "Modelo completo do veículo.",
+          "maxLength": 120
+        },
+        "ano": {
+          "type": "string",
+          "description": "Ano do veículo.",
+          "maxLength": 10
+        },
+        "tipo": {
+          "type": "string",
+          "description": "Tipo operacional (ex: CAVALO TRUCADO, CARRETA SIDER).",
+          "maxLength": 80
+        },
+        "categoria": {
+          "type": "string",
+          "description": "Categoria agrupada (ex: Caminhão / Cavalo, Carreta, Outros).",
+          "maxLength": 60
+        },
+        "renavam": {
+          "type": "string",
+          "description": "Código RENAVAM do veículo.",
+          "maxLength": 30
+        },
+        "motoristaAtualId": {
+          "type": "string",
+          "description": "ID do motorista atualmente vinculado ao veículo.",
+          "maxLength": 128
+        },
+        "motoristaAtualNome": {
+          "type": "string",
+          "description": "Nome do motorista atualmente vinculado.",
+          "maxLength": 160
+        },
+        "cpfMotoristaAtual": {
+          "type": "string",
+          "description": "CPF do motorista atualmente vinculado.",
+          "maxLength": 20
+        },
+        "cnpj": {
+          "type": "string",
+          "description": "CNPJ da filial proprietária.",
+          "maxLength": 25
+        },
+        "ativo": {
+          "type": "boolean",
+          "description": "Indica se o veículo está ativo na frota."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp de criação no servidor."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp da última atualização no servidor."
+        }
+      },
+      "required": [
+        "ownerId",
+        "placa",
+        "marca",
+        "modelo",
+        "ano",
+        "tipo",
+        "categoria",
+        "renavam",
+        "motoristaAtualId",
+        "motoristaAtualNome",
+        "cpfMotoristaAtual",
+        "cnpj",
+        "ativo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Notificacao": {
+      "title": "Notificacao",
+      "description": "Registro histórico de notificação de desconto em folha gerada.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID do usuário proprietário.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "funcionario": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "cpf": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "admissao": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "cargo": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "ctps": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "multaTransito": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "autoInfracao": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "codInfracao": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "tipoInfracao": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "dataInfracao": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "valorMulta": {
+          "type": "number"
+        },
+        "percentualDesconto": {
+          "type": "number"
+        },
+        "valorDesconto": {
+          "type": "number"
+        },
+        "placa": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "marca": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "modelo": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "ano": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "localInfracao": {
+          "type": "string",
+          "maxLength": 250
+        },
+        "mesReferencia": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "cidadeDataCurta": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "cidadeDataExtenso": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "assinanteNome": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "assinanteCargo": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["emitida", "arquivada"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "funcionario",
+        "cpf",
+        "admissao",
+        "cargo",
+        "ctps",
+        "multaTransito",
+        "autoInfracao",
+        "codInfracao",
+        "tipoInfracao",
+        "dataInfracao",
+        "valorMulta",
+        "percentualDesconto",
+        "valorDesconto",
+        "placa",
+        "marca",
+        "modelo",
+        "ano",
+        "localInfracao",
+        "mesReferencia",
+        "cidadeDataCurta",
+        "cidadeDataExtenso",
+        "assinanteNome",
+        "assinanteCargo",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Configuracao": {
+      "title": "Configuracao",
+      "description": "Preferências padrão de emissão e assinatura do usuário.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cidadeUf": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "assinanteNome": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "assinanteCargo": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "percentualDescontoPadrao": {
+          "type": "number"
+        },
+        "multaTransitoPadrao": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "cidadeUf",
+        "assinanteNome",
+        "assinanteCargo",
+        "percentualDescontoPadrao",
+        "multaTransitoPadrao",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/motoristas/{motoristaId}": {
+      "schema": { "$ref": "#/entities/Motorista" },
+      "description": "Motoristas cadastrados pertencentes ao usuário autenticado."
+    },
+    "/users/{userId}/veiculos/{veiculoId}": {
+      "schema": { "$ref": "#/entities/Veiculo" },
+      "description": "Veículos e carretas pertencentes ao usuário autenticado."
+    },
+    "/users/{userId}/notificacoes/{notificacaoId}": {
+      "schema": { "$ref": "#/entities/Notificacao" },
+      "description": "Histórico de notificações de desconto emitidas pelo usuário."
+    },
+    "/users/{userId}/configuracoes/{configId}": {
+      "schema": { "$ref": "#/entities/Configuracao" },
+      "description": "Configurações de assinante, cidade e desconto padrão."
+    }
+  }
+}

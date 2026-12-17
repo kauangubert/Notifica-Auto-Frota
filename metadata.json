@@ -1,0 +1,6 @@
+{
+  "name": "NotificaFrota",
+  "description": "Sistema web de gestão de veículos, motoristas, leitura inteligente de autos de infração e emissão de notificações de desconto em DOCX e PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
